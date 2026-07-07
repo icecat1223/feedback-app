@@ -1,0 +1,20 @@
+{
+  "name": "feedback-app",
+  "version": "1.0.0",
+  "description": "顧客意見回饋系統",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "hash": "node generate-hash.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5",
+    "pg": "^8.11.5"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

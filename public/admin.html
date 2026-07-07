@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>回饋收件匣 - 後台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main class="receipt login-wrap" id="loginView">
+  <p class="eyebrow">staff only</p>
+  <h1>回饋收件匣</h1>
+  <p class="receipt-sub">請輸入後台密碼以查看顧客意見。</p>
+  <hr class="divider">
+  <form id="loginForm">
+    <input type="password" id="passwordInput" placeholder="後台密碼" autocomplete="current-password">
+    <button type="submit" class="submit-btn" id="loginBtn">登入</button>
+    <p class="form-error" id="loginError"></p>
+  </form>
+</main>
+
+<div class="admin-wrap" id="dashboardView" style="display:none;">
+  <div class="admin-header">
+    <h1>回饋收件匣</h1>
+    <div class="admin-actions">
+      <button class="btn-outline" id="exportBtn">匯出成 CSV</button>
+      <button class="btn-outline" id="logoutBtn">登出</button>
+    </div>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-value" id="statTotal">0</div>
+      <div class="stat-label">總筆數</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="statAvg">0.0</div>
+      <div class="stat-label">平均星等</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="statUnread">0</div>
+      <div class="stat-label">未讀</div>
+    </div>
+  </div>
+
+  <div class="breakdown-group">
+    <div class="breakdown-box" id="ratingBreakdown"></div>
+    <div class="breakdown-box" id="typeBreakdown"></div>
+  </div>
+  <p class="breakdown-note">提醒:一筆意見可能同時勾選多個類型,類型統計加總可能會超過總筆數。</p>
+
+  <div class="filter-row">
+    <label class="filter-checkbox-label">
+      <input type="checkbox" id="unreadOnlyCheckbox">
+      只看未讀
+    </label>
+    <button class="clear-filter-btn" id="clearFilterBtn" style="display:none;">清除篩選 ✕</button>
+  </div>
+
+  <div id="listContainer"></div>
+</div>
+
+<script>
+(function () {
+  var currentList = [];
+  var selectedRatingFilter = null; // null 或 1~5
+  var selectedTypeFilter = null; // null 或類型字串
+
+  var loginView = document.getElementById('loginView');
+  var dashboardView = document.getElementById('dashboardView');
+  var loginForm = document.getElementById('loginForm');
+  var passwordInput = document.getElementById('passwordInput');
+  var loginError = document.getElementById('loginError');
+  var loginBtn = document.getElementById('loginBtn');
+  var logoutBtn = document.getElementById('logoutBtn');
+  var exportBtn = document.getElementById('exportBtn');
+  var unreadOnlyCheckbox = document.getElementById('unreadOnlyCheckbox');
+  var clearFilterBtn = document.getElementById('clearFilterBtn');
+  var listContainer = document.getElementById('listContainer');
+  var statTotal = document.getElementById('statTotal');
+  var statAvg = document.getElementById('statAvg');
+  var statUnread = document.getElementById('statUnread');
+  var ratingBreakdown = document.getElementById('ratingBreakdown');
+  var typeBreakdown = document.getElementById('typeBreakdown');
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showLogin() {
+    dashboardView.style.display = 'none';
+    loginView.style.display = 'block';
+  }
+
+  function showDashboard() {
+    loginView.style.display = 'none';
+    dashboardView.style.display = 'block';
+  }
+
+  function starString(rating) {
+    return '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  }
+
+  function updateClearFilterBtn() {
+    var hasFilter = selectedRatingFilter !== null || selectedTypeFilter !== null;
+    clearFilterBtn.style.display = hasFilter ? 'inline-block' : 'none';
+  }
+
+  function renderStats(list) {
+    var total = list.length;
+    var unread = list.filter(function (f) { return !f.isRead; }).length;
+    var avg = total > 0
+      ? (list.reduce(function (sum, f) { return sum + f.rating; }, 0) / total).toFixed(1)
+      : '0.0';
+
+    statTotal.textContent = total;
+    statAvg.textContent = avg;
+    statUnread.textContent = unread;
+
+    // ---- 星等統計(5顆到1顆),點擊可篩選 ----
+    var ratingCounts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    list.forEach(function (f) {
+      ratingCounts[f.rating] = (ratingCounts[f.rating] || 0) + 1;
+    });
+    var ratingRows = [5, 4, 3, 2, 1].map(function (r) {
+      var isActive = selectedRatingFilter === r;
+      return '<button type="button" class="breakdown-row' + (isActive ? ' active' : '') + '" data-rating="' + r + '">' +
+        '<span>' + starString(r) + '</span><span>' + ratingCounts[r] + ' 筆</span>' +
+        '</button>';
+    });
+    ratingBreakdown.innerHTML = ratingRows.join('');
+
+    // ---- 類型統計(一筆可能對應多個類型,加總可能超過總筆數),點擊可篩選 ----
+    var typeCounts = {};
+    list.forEach(function (f) {
+      (f.types || []).forEach(function (t) {
+        typeCounts[t] = (typeCounts[t] || 0) + 1;
+      });
+    });
+    var typeKeys = Object.keys(typeCounts).sort(function (a, b) { return typeCounts[b] - typeCounts[a]; });
+    var typeRows = typeKeys.map(function (t) {
+      var isActive = selectedTypeFilter === t;
+      return '<button type="button" class="breakdown-row' + (isActive ? ' active' : '') + '" data-type="' + escapeHtml(t) + '">' +
+        '<span>' + escapeHtml(t) + '</span><span>' + typeCounts[t] + ' 筆</span>' +
+        '</button>';
+    });
+    typeBreakdown.innerHTML = typeRows.length > 0 ? typeRows.join('') : '<div class="breakdown-row"><span>尚無資料</span></div>';
+
+    Array.prototype.slice.call(ratingBreakdown.querySelectorAll('[data-rating]')).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var r = Number(btn.getAttribute('data-rating'));
+        selectedRatingFilter = selectedRatingFilter === r ? null : r;
+        renderStats(currentList);
+        renderList();
+        updateClearFilterBtn();
+      });
+    });
+
+    Array.prototype.slice.call(typeBreakdown.querySelectorAll('[data-type]')).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var t = btn.getAttribute('data-type');
+        selectedTypeFilter = selectedTypeFilter === t ? null : t;
+        renderStats(currentList);
+        renderList();
+        updateClearFilterBtn();
+      });
+    });
+  }
+
+  function renderList() {
+    var onlyUnread = unreadOnlyCheckbox.checked;
+    var filtered = currentList;
+    if (onlyUnread) {
+      filtered = filtered.filter(function (f) { return !f.isRead; });
+    }
+    if (selectedRatingFilter !== null) {
+      filtered = filtered.filter(function (f) { return f.rating === selectedRatingFilter; });
+    }
+    if (selectedTypeFilter !== null) {
+      filtered = filtered.filter(function (f) { return (f.types || []).indexOf(selectedTypeFilter) !== -1; });
+    }
+
+    if (filtered.length === 0) {
+      listContainer.innerHTML = '<div class="empty-state">目前沒有符合篩選條件的意見</div>';
+      return;
+    }
+
+    listContainer.innerHTML = filtered.map(function (f) {
+      var time = new Date(f.createdAt).toLocaleString('zh-TW');
+      var typeTags = (f.types || []).map(function (t) {
+        return '<span class="feedback-type-tag">' + escapeHtml(t) + '</span>';
+      }).join('');
+      var itemNameLine = f.itemName
+        ? '<p class="feedback-item-name">品項:' + escapeHtml(f.itemName) + '</p>'
+        : '';
+
+      return '' +
+        '<div class="feedback-card ' + (f.isRead ? '' : 'unread') + '" data-id="' + escapeHtml(f.id) + '">' +
+          '<div class="feedback-card-top">' +
+            '<span class="feedback-stars">' + starString(f.rating) + '</span>' +
+            '<span class="feedback-type-tags">' + typeTags + '</span>' +
+            '<span class="feedback-time">' + escapeHtml(time) + '</span>' +
+          '</div>' +
+          itemNameLine +
+          '<p class="feedback-message">' + escapeHtml(f.message) + '</p>' +
+          '<div class="feedback-card-bottom">' +
+            (f.isRead ? '' : '<span class="unread-badge">未讀</span>') +
+            '<button class="btn-outline toggle-read-btn" data-id="' + escapeHtml(f.id) + '">' +
+              (f.isRead ? '標記為未讀' : '標記為已讀') +
+            '</button>' +
+          '</div>' +
+        '</div>';
+    }).join('');
+
+    Array.prototype.slice.call(document.querySelectorAll('.toggle-read-btn')).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        toggleRead(btn.getAttribute('data-id'));
+      });
+    });
+  }
+
+  function loadFeedback() {
+    fetch('/api/admin/feedback', { credentials: 'same-origin' })
+      .then(function (res) {
+        if (res.status === 401) {
+          showLogin();
+          return null;
+        }
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data) return;
+        currentList = data;
+        renderStats(currentList);
+        renderList();
+        showDashboard();
+      })
+      .catch(function () {
+        listContainer.innerHTML = '<div class="empty-state">載入失敗,請重新整理頁面再試一次</div>';
+      });
+  }
+
+  function toggleRead(id) {
+    fetch('/api/admin/feedback/' + encodeURIComponent(id) + '/read', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+    })
+      .then(function (res) {
+        if (res.status === 401) {
+          showLogin();
+          return null;
+        }
+        return res.json();
+      })
+      .then(function (updated) {
+        if (!updated) return;
+        currentList = currentList.map(function (f) {
+          return f.id === updated.id ? updated : f;
+        });
+        renderStats(currentList);
+        renderList();
+      });
+  }
+
+  loginForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    loginError.textContent = '';
+    loginBtn.disabled = true;
+    loginBtn.textContent = '登入中...';
+
+    fetch('/api/admin/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: passwordInput.value }),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        loginBtn.disabled = false;
+        loginBtn.textContent = '登入';
+        if (result.ok && result.data.success) {
+          passwordInput.value = '';
+          loadFeedback();
+        } else {
+          loginError.textContent = (result.data && result.data.error) || '登入失敗,請再試一次';
+        }
+      })
+      .catch(function () {
+        loginBtn.disabled = false;
+        loginBtn.textContent = '登入';
+        loginError.textContent = '發生錯誤,請確認網路連線後再試一次';
+      });
+  });
+
+  logoutBtn.addEventListener('click', function () {
+    fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' })
+      .then(function () {
+        showLogin();
+      });
+  });
+
+  unreadOnlyCheckbox.addEventListener('change', renderList);
+
+  clearFilterBtn.addEventListener('click', function () {
+    selectedRatingFilter = null;
+    selectedTypeFilter = null;
+    renderStats(currentList);
+    renderList();
+    updateClearFilterBtn();
+  });
+
+  exportBtn.addEventListener('click', function () {
+    fetch('/api/admin/export', { credentials: 'same-origin' })
+      .then(function (res) {
+        if (res.status === 401) {
+          showLogin();
+          return null;
+        }
+        return res.blob();
+      })
+      .then(function (blob) {
+        if (!blob) return;
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'feedback.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      });
+  });
+
+  // 頁面載入時,如果cookie還有效就直接進入後台,否則顯示登入畫面
+  loadFeedback();
+})();
+</script>
+
+</body>
+</html>

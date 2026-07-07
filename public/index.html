@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>顧客意見回饋單</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main class="receipt" id="formView">
+  <p class="eyebrow">customer feedback slip</p>
+  <h1>顧客意見回饋單</h1>
+  <p class="receipt-sub">感謝您抽空填寫,您的意見能幫助我們做得更好。</p>
+
+  <hr class="divider">
+
+  <form id="feedbackForm" novalidate>
+    <div class="field">
+      <label class="field-label" id="ratingLabel">整體滿意度</label>
+      <div class="stars" id="starGroup" role="radiogroup" aria-labelledby="ratingLabel">
+        <button type="button" class="star-btn" data-value="1" role="radio" aria-checked="false" aria-label="1顆星">★</button>
+        <button type="button" class="star-btn" data-value="2" role="radio" aria-checked="false" aria-label="2顆星">★</button>
+        <button type="button" class="star-btn" data-value="3" role="radio" aria-checked="false" aria-label="3顆星">★</button>
+        <button type="button" class="star-btn" data-value="4" role="radio" aria-checked="false" aria-label="4顆星">★</button>
+        <button type="button" class="star-btn" data-value="5" role="radio" aria-checked="false" aria-label="5顆星">★</button>
+      </div>
+      <span class="field-error" id="ratingError"></span>
+    </div>
+
+    <div class="field">
+      <label class="field-label" id="typeLabel">這次意見與什麼有關?(可複選)</label>
+      <div class="type-grid" id="typeGroup" role="group" aria-labelledby="typeLabel">
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="服務態度">服務態度</button>
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="產品/餐點品質">產品/餐點品質</button>
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="環境/衛生">環境/衛生</button>
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="價格">價格</button>
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="等候時間">等候時間</button>
+        <button type="button" class="type-chip" role="checkbox" aria-checked="false" data-value="其他">其他</button>
+      </div>
+      <span class="field-error" id="typeError"></span>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="itemNameInput">品項名稱(選填)</label>
+      <input type="text" id="itemNameInput" maxlength="50" placeholder="例如:珍珠奶茶、A餐...">
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="messageInput">想告訴我們的事</label>
+      <textarea id="messageInput" maxlength="200" placeholder="請具體描述,讓我們知道哪裡可以做得更好..."></textarea>
+      <span class="char-counter" id="charCounter">0/200 字</span>
+      <span class="field-error" id="messageError"></span>
+    </div>
+
+    <!-- 蜜罐欄位:一般使用者看不到,機器人程式常會自動把每個欄位都填上 -->
+    <div class="hp-field" aria-hidden="true">
+      <label for="website">網站</label>
+      <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+
+    <button type="submit" class="submit-btn" id="submitBtn">送出意見</button>
+    <p class="form-error" id="formError"></p>
+  </form>
+</main>
+
+<main class="receipt" id="successView" style="display:none;">
+  <div class="stamp-screen">
+    <div class="stamp-mark" id="stampMark">已收件</div>
+    <p>感謝您的意見,我們會仔細參考。</p>
+    <button class="again-btn" id="againBtn">再填一份</button>
+  </div>
+</main>
+
+<script>
+(function () {
+  var selectedRating = null;
+  var selectedTypes = new Set();
+
+  var starButtons = Array.prototype.slice.call(document.querySelectorAll('.star-btn'));
+  var typeButtons = Array.prototype.slice.call(document.querySelectorAll('.type-chip'));
+  var itemNameInput = document.getElementById('itemNameInput');
+  var messageInput = document.getElementById('messageInput');
+  var charCounter = document.getElementById('charCounter');
+  var form = document.getElementById('feedbackForm');
+  var submitBtn = document.getElementById('submitBtn');
+  var formError = document.getElementById('formError');
+  var ratingError = document.getElementById('ratingError');
+  var typeError = document.getElementById('typeError');
+  var messageError = document.getElementById('messageError');
+  var formView = document.getElementById('formView');
+  var successView = document.getElementById('successView');
+  var againBtn = document.getElementById('againBtn');
+  var stampMark = document.getElementById('stampMark');
+  var websiteInput = document.getElementById('website');
+
+  var MAX_LEN = 200;
+
+  function renderStars() {
+    starButtons.forEach(function (btn) {
+      var val = Number(btn.getAttribute('data-value'));
+      var filled = selectedRating !== null && val <= selectedRating;
+      btn.classList.toggle('filled', filled);
+      btn.setAttribute('aria-checked', val === selectedRating ? 'true' : 'false');
+    });
+  }
+
+  starButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      selectedRating = Number(btn.getAttribute('data-value'));
+      ratingError.textContent = '';
+      renderStars();
+    });
+  });
+
+  typeButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var value = btn.getAttribute('data-value');
+      if (selectedTypes.has(value)) {
+        selectedTypes.delete(value);
+        btn.classList.remove('selected');
+        btn.setAttribute('aria-checked', 'false');
+      } else {
+        selectedTypes.add(value);
+        btn.classList.add('selected');
+        btn.setAttribute('aria-checked', 'true');
+      }
+      typeError.textContent = '';
+    });
+  });
+
+  messageInput.addEventListener('input', function () {
+    var len = messageInput.value.length;
+    charCounter.textContent = len + '/' + MAX_LEN + ' 字';
+    charCounter.classList.toggle('limit-near', len >= MAX_LEN - 20);
+    if (len > 0) {
+      messageError.textContent = '';
+    }
+  });
+
+  function resetForm() {
+    selectedRating = null;
+    selectedTypes = new Set();
+    renderStars();
+    typeButtons.forEach(function (b) {
+      b.classList.remove('selected');
+      b.setAttribute('aria-checked', 'false');
+    });
+    itemNameInput.value = '';
+    messageInput.value = '';
+    charCounter.textContent = '0/' + MAX_LEN + ' 字';
+    charCounter.classList.remove('limit-near');
+    websiteInput.value = '';
+    ratingError.textContent = '';
+    typeError.textContent = '';
+    messageError.textContent = '';
+    formError.textContent = '';
+    submitBtn.disabled = false;
+    submitBtn.textContent = '送出意見';
+  }
+
+  function showSuccess() {
+    formView.style.display = 'none';
+    successView.style.display = 'block';
+    // 重新觸發印章動畫,讓「再填一份」之後再次送出時也有動畫效果
+    stampMark.style.animation = 'none';
+    // 強制觸發 reflow 讓瀏覽器重新計算樣式
+    void stampMark.offsetWidth;
+    stampMark.style.animation = '';
+  }
+
+  againBtn.addEventListener('click', function () {
+    resetForm();
+    successView.style.display = 'none';
+    formView.style.display = 'block';
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    var hasError = false;
+    ratingError.textContent = '';
+    typeError.textContent = '';
+    messageError.textContent = '';
+    formError.textContent = '';
+
+    if (selectedRating === null) {
+      ratingError.textContent = '請選擇星等';
+      hasError = true;
+    }
+    if (selectedTypes.size === 0) {
+      typeError.textContent = '請至少選擇一種意見類型';
+      hasError = true;
+    }
+    var message = messageInput.value.trim();
+    if (message.length === 0) {
+      messageError.textContent = '請輸入意見內容';
+      hasError = true;
+    } else if (message.length > MAX_LEN) {
+      messageError.textContent = '意見內容不能超過 ' + MAX_LEN + ' 字';
+      hasError = true;
+    }
+
+    if (hasError) {
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = '送出中...';
+
+    fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: selectedRating,
+        types: Array.from(selectedTypes),
+        itemName: itemNameInput.value.trim(),
+        message: message,
+        website: websiteInput.value,
+      }),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (result.ok && result.data && result.data.success) {
+          showSuccess();
+        } else {
+          formError.textContent = (result.data && result.data.error) || '發生錯誤,請稍後再試';
+          submitBtn.disabled = false;
+          submitBtn.textContent = '送出意見';
+        }
+      })
+      .catch(function () {
+        formError.textContent = '發生錯誤,請確認網路連線後再試一次';
+        submitBtn.disabled = false;
+        submitBtn.textContent = '送出意見';
+      });
+  });
+})();
+</script>
+
+</body>
+</html>
